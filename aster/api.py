@@ -310,8 +310,13 @@ def create_app(storage=None):
     @app.get('/campaigns/{cid}')
     def get_campaign(cid: str):
         state = campaign.load(database(cid))
+        # `uncertainty` carries the round's own verdict on whether its displayed
+        # value beat a predictor with no chemistry in it, which the interface
+        # needs in order not to present that value as trustworthy. Rounds decided
+        # before it existed have none, hence the `.get`.
         rounds = [{k: r[k] for k in ('round', 'status', 'created_at', 'recommendations', 'results', 'training_sha256')} |
-                  {'training_count': len(r['training']), 'preview_id': r.get('preview_id')} for r in state['rounds']]
+                  {'training_count': len(r['training']), 'preview_id': r.get('preview_id'),
+                   'uncertainty': r.get('uncertainty')} for r in state['rounds']]
         return {'id': cid, 'revision': fingerprint(state), 'name': state['name'], 'assay': state['assay'],
                 **campaign.declaration(state),
                 'demo': state.get('demo', False), 'recipe': state['recipe'], 'rounds': rounds, 'events': state['events'],
@@ -386,7 +391,8 @@ def create_app(storage=None):
         if result['campaign_id'] != cid:
             raise HTTPException(404, 'Preview does not belong to this campaign')
         record = result.pop('record')
-        return {**result, 'recommendations': record['recommendations'], 'training_count': len(record['training']), 'round': record['round']}
+        return {**result, 'recommendations': record['recommendations'], 'training_count': len(record['training']),
+                'round': record['round'], 'uncertainty': record.get('uncertainty')}
 
     @app.post('/campaigns/{cid}/commit')
     def commit(cid: str, body: CommitInput):
