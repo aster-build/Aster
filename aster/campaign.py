@@ -28,6 +28,24 @@ DIRECTIONS = ('higher_is_better', 'lower_is_better')
 # A prediction is flagged when it lies this many observed standard deviations
 # beyond the measured range. It is a diagnostic, not a calibrated bound.
 EXTRAPOLATION_MARGIN = 1.0
+# What a round is entitled to claim about the value it displays, decided by
+# whether its interval beat the same recipe round a predictor with no chemistry
+# in it. Aster ranks well and prices badly: greedy beats random by +5.9
+# compounds per 40 assays under the temporal holdout, while on six of nine
+# endpoints in that study the prediction failed to beat the training mean. These
+# sentences are what the interface shows in place of presenting a bare number as
+# if it were trustworthy.
+VALUE_GUIDANCE = {
+    True: 'The ranking is what this round is for. The displayed value is also narrower '
+          'than the same interval round a predictor that just returns the average of '
+          'what you have measured, so it carries some information of its own.',
+    False: 'Use the ranking, not the number. This round\'s interval is no narrower than '
+           'the same interval round a predictor that just returns the average of what '
+           'you have measured, so the displayed value says nothing that average does '
+           'not already say.',
+    None: 'Use the ranking, not the number. There are too few measurements to calibrate '
+          'an interval at all, so nothing is known about how far off any single value is.',
+}
 
 
 def encoded(value):
@@ -289,6 +307,18 @@ def propose(path, batch_size=8):
             uncertainty = {**uncertainty, 'censored_measurements_excluded': censoring['censored'],
                            'calibrated_on': 'the exact measurements only; a bound supplies no '
                                             'prediction error, so it calibrates nothing'}
+        # Did the chemistry earn the number? The same conformal recipe round a
+        # predictor that returns the training mean gives the width to beat. Over
+        # 100 replays in docs/CONFORMAL.md the real model won by 0.04 log units,
+        # so this is usually close, and a round where it loses is a round whose
+        # displayed value carries no information the training average lacks.
+        # Recorded per round so the interface can say which case this round is.
+        floor = conformal.mean_predictor(y[exact], conformal.seed_from(training_sha256))
+        narrower = (None if not uncertainty.get('half_width') or not floor['half_width']
+                    else bool(uncertainty['half_width'] < floor['half_width']))
+        uncertainty = {**uncertainty, 'mean_predictor': floor,
+                       'narrower_than_mean_predictor': narrower,
+                       'value_guidance': VALUE_GUIDANCE[narrower]}
         # Chunk scoring and nearest-neighbour evidence to bound similarity matrix size.
         predictions, centers, neighbours, similarities = [], [], [], []
         for start in range(0, len(pool), 256):
@@ -319,6 +349,10 @@ def propose(path, batch_size=8):
                   'interval_center': centers[by_id[cid]] if centers else None}
                  for rank, cid in enumerate(sorted(pool, key=lambda c: (-sign * predictions[by_id[c]], c)), 1)]
         rows = []
+        # Where each pick sits in the whole ranked pool, so a recommendation can
+        # be stated as a comparison rather than as a number. The slate already
+        # holds this ordering; this only makes it reachable per pick.
+        pool_rank = {entry['compound_id']: entry['rank'] for entry in slate}
         for rank, cid in enumerate(selected, 1):
             i = by_id[cid]
             neighbour = neighbours[i]
@@ -328,6 +362,15 @@ def propose(path, batch_size=8):
                          # How to read that neighbour's measurement: exact, or a bound.
                          'nearest_measured_relation': censored.relation_of(compounds[neighbour]),
                          'similarity': similarities[i],
+                         # The comparison the ranking actually supports, stated
+                         # without reference to the predicted value.
+                         'comparison': {
+                             'pool_rank': pool_rank[cid], 'pool_size': len(pool),
+                             'ranked_above_fraction_of_pool':
+                                 (len(pool) - pool_rank[cid]) / (len(pool) - 1) if len(pool) > 1 else None,
+                             'nearest_measured_id': neighbour,
+                             'nearest_measured_value': compounds[neighbour]['value'],
+                             'nearest_measured_similarity': similarities[i]},
                          'outside_diagnostic_range': not low <= predictions[i] <= high,
                          # None when the measured set was too small to calibrate an interval.
                          'interval': (conformal.interval(centers[i], uncertainty['half_width'])

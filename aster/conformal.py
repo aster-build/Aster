@@ -97,6 +97,36 @@ def calibrate(x, y, *, seed, alpha=ALPHA, fraction=CALIBRATION_FRACTION, recipe=
                              f'errors, which is the {1 - alpha:.0%} conformal quantile.'}
 
 
+def mean_predictor(y, seed, alpha=ALPHA, fraction=CALIBRATION_FRACTION):
+    """The identical recipe wrapped round a model with no chemistry in it.
+
+    The comparison docs/CONFORMAL.md drew: calibrate split conformal around a
+    predictor that just returns the mean of its fitting half. Over 100 replays
+    the real model's 90% half-width was 1.77 pKi against this predictor's 1.81,
+    so the chemistry bought 0.04 log units of width. Reporting both numbers in
+    the round makes that comparison visible per campaign instead of only in a
+    document, which is what lets the interface say honestly whether the value it
+    is showing is worth more than the training average.
+
+    Returns the same shape as `calibrate`'s second element, minus the parts that
+    only mean something for a fitted model.
+    """
+    y = np.asarray(y, dtype=float)
+    fit_rows, calibration_rows = split(len(y), seed, fraction)
+    minimum = smallest_calibration_size(alpha)
+    if len(fit_rows) < 2 or len(calibration_rows) < minimum:
+        return {'half_width': None, 'reason': 'Too few calibration measurements for a '
+                                              'no-chemistry comparison.'}
+    errors = np.sort(np.abs(float(np.mean(y[fit_rows])) - y[calibration_rows]))
+    rank = quantile_rank(len(calibration_rows), alpha)
+    return {'half_width': float(errors[rank - 1]),
+            'calibration_error_mean': float(np.mean(errors)),
+            'predictor': 'the mean of the fitting half; no structure is used',
+            'reason': 'Same split, same quantile rank, no chemistry. A real model whose '
+                      'half-width is not clearly below this one has not earned the number '
+                      'it is displaying.'}
+
+
 def interval(center, half_width):
     """One prediction as a range, or as a bare point when no half-width exists."""
     if half_width is None:
