@@ -1,0 +1,36 @@
+{
+  "version": "widening-v1",
+  "question": "Across the 21 fresh MoleculeACE tasks, does any of the three unpromoted selection policies — the diversity penalty, UCB exploration, or the two combined — beat greedy Morgan + ridge on strongest-decile compounds found per 40 picks?",
+  "why_now": "docs/MODEL_BRACKET.md priced Aster's batch-selection comparison at a minimum detectable effect of 2.96 compounds per 40-assay batch from 54 cases. Every acquisition-policy effect Aster has measured is smaller: diversity +0.83, censoring +0.65, literature evidence +0.03, exploration -0.12. The evaluation cannot distinguish any of them from nothing, so this spends the project's entire remaining stock of uninspected public potency data on the question, with the bar fixed first.",
+  "expected_outcome": "Stated before the run. docs/EVALUATION_WIDENING.md computes that 20 independent targets takes the floor only to about 2.0, and that detecting the diversity penalty's +0.83 would need roughly 114 targets. So the expected result is that no policy clears the bar AND that the study cannot rule out a real effect of the size previously observed. Both halves are reported; the second is not a null.",
+  "data_config": "configs/widening-data-v1.json",
+  "frozen_policy_source": "configs/reliability-v1.json",
+  "frozen_policy_note": "Policy weights are copied from reliability-v1 without retuning. The protocol forbids new tuning: a policy that needs different weights is a different policy and does not belong in this run. This is also why no development role exists here — development already happened in reliability-v1, and these 21 tasks are evaluation only.",
+  "policies": [
+    {"id": "greedy", "uncertainty_weight": 0.0, "diversity_weight": 0.0,
+     "role": "reference, and Aster's production default"},
+    {"id": "diverse", "uncertainty_weight": 0.0, "diversity_weight": 0.5,
+     "role": "candidate: the max-Tanimoto redundancy penalty built in acquisition.py and never promoted"},
+    {"id": "explore", "uncertainty_weight": 0.5, "diversity_weight": 0.0,
+     "role": "candidate: UCB over bootstrap disagreement"},
+    {"id": "explore_diverse", "uncertainty_weight": 0.5, "diversity_weight": 0.5,
+     "role": "candidate: both together"},
+    {"id": "random", "uncertainty_weight": 0.0, "diversity_weight": 0.0,
+     "role": "mandatory floor in every comparison"}
+  ],
+  "primary_metric": "strongest_decile_found_per_40_picks",
+  "primary_metric_note": "The strongest decile is computed per case from the pool's own 90th percentile, so the metric does not depend on the endpoint's absolute scale. That matters here because the 21 tasks mix pKi and pEC50, which are different endpoints and must not be compared on an absolute threshold.",
+  "secondary_metric": "audit_mean_absolute_error",
+  "pairing": "Each policy is compared with greedy on the identical task, protocol, seed and support size, so the unit of analysis is a paired per-case difference.",
+  "promotion_bar": {
+    "minimum_mean_difference": 1.0,
+    "interval": "95% confidence interval on the paired mean difference must exclude zero",
+    "basis": "The same bar reliability-v1 used, kept deliberately so the two studies are comparable. That study measured the diversity penalty at +0.83 against this bar and refused to promote it, and that refusal is worth more than the promotion would have been."
+  },
+  "independence_warning": "The unit is a target, not a case. 252 cases come from 20 targets, and seeds within a task are correlated draws that tighten the interval around a number still describing one target. MoleculeACE also includes several related aminergic receptors that share chemistry, so the effective target count is below 20 and the real floor is worse than the arithmetic in docs/EVALUATION_WIDENING.md suggests.",
+  "reporting": {
+    "minimum_detectable_effect": "Measured from the observed paired spread and printed beside every mean difference, replacing the extrapolated 2.0 with a number for this data.",
+    "null_handling": "A mean difference inside the measured floor is reported as 'not resolvable at this scale'. It is never described as equivalence and never as a null.",
+    "pilot": "Three tasks, all policies, run first to measure the spread. If the measured floor is worse than 2.0, the full run is declared under-powered before it is launched rather than after."
+  }
+}
