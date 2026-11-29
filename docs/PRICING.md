@@ -166,3 +166,14 @@ The one claim this study makes strongly is the comparative one: at every size,
 the GP's uncertainty orders risk better than the bootstrap signal production
 ships. That comparison is paired within case and split, so it is the part
 least exposed to the limits above.
+
+## Follow-up: the implied remedy does not work
+
+The explanation above — that 32 examples cannot pin down which of 2048 sparse
+features matter — implies that a smaller description should do better at small
+sizes. `docs/FEATURISATION.md` tested that with twelve whole-molecule properties
+and it is false: 12 features score 0.980 against the no-chemistry floor at n=32
+where 2048 score 0.859, and 2 size-only features score 0.997. Feature count is
+not the binding constraint, so the diagnosis here should be read narrowly as
+"the number of measurements is the limit", not as "the representation is too
+large".
