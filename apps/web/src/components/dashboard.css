@@ -522,3 +522,9 @@
  .workspace-active .results-panel,.workspace-active .lower-grid,.workspace-active .literature-panel { margin:20px 16px; }
  .workspace-active .workspace-footer { padding:20px 16px; }
 }
+
+/* The round's own verdict on its displayed value. Aster ranks well and prices
+   badly, so a value that did not beat a predictor with no chemistry in it is
+   labelled as such here rather than being shown as if it were trustworthy. */
+.value-guidance{color:var(--color-ink-2);background:var(--color-stage);border-left:2px solid var(--color-line-strong);font-size:11px;line-height:1.65;padding:9px 12px;margin:10px 0 0}
+.evidence-grid .secondary-value{color:var(--color-muted);font-weight:400}
