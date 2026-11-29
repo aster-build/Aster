@@ -1,5 +1,13 @@
 # Widening the evaluation: what is available, and what it can and cannot settle
 
+> **Outcome recorded 29 November 2026.** The run is done and the arithmetic
+> below was pessimistic: the measured by-target floor is 0.46 rather than the
+> ~2.0 predicted here, because the per-target spread assumption borrowed from
+> docs/MODEL_BRACKET.md does not transfer to this metric. Read
+> docs/WIDENING_RESULTS.md for what the study could and could not establish.
+> The planning arithmetic is kept unchanged below as the record of what was
+> predicted before the run.
+
 Aster's evaluation cannot see the effects Aster is trying to measure. This
 document records how far that can be fixed with public data, answers the
 question *before* committing to a long run, and states the protocol for the run

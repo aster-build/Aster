@@ -76,3 +76,55 @@ def test_a_policy_absent_from_a_case_is_skipped_not_counted_as_zero():
 
 def test_no_shared_cases_reports_nothing_rather_than_failing():
     assert paired([case("A", "A_Ki", {"diverse": 12})], "diverse") == {"cases": 0}
+
+
+PRIOR = {"source": "reliability-v1", "effect": 0.83, "policy": "diverse"}
+
+
+def test_an_earlier_effect_above_the_measured_floor_is_reported_as_not_replicating():
+    # Twenty targets that agree on roughly zero. The floor lands under 0.83, so
+    # this study could have seen the earlier figure and did not.
+    rows = [case(f"T{i}", f"T{i}_Ki", {"greedy": 10, "diverse": 10 + (0.1 if i % 2 else -0.1)})
+            for i in range(20)]
+    analysis = paired(rows, "diverse")
+    assert analysis["by_target"]["minimum_detectable_effect"] < 0.83
+    reason = verdict(analysis, BAR, PRIOR)["reason"]
+    assert "WAS powered to see" in reason
+    assert "does not replicate" in reason
+    # The claim is about 0.83, not about zero, and the text has to say so.
+    assert "not about zero" in reason
+
+
+def test_an_earlier_effect_inside_the_measured_floor_is_reported_as_unseeable():
+    # Targets that disagree wildly, so the floor is far above 0.83.
+    rows = [case(f"T{i}", f"T{i}_Ki", {"greedy": 10, "diverse": 10 + (6 if i % 2 else -6)})
+            for i in range(20)]
+    analysis = paired(rows, "diverse")
+    assert analysis["by_target"]["minimum_detectable_effect"] > 0.83
+    reason = verdict(analysis, BAR, PRIOR)["reason"]
+    assert "could not have seen it either" in reason
+    assert "WAS powered" not in reason
+
+
+def test_an_earlier_effect_inside_the_interval_is_neither_reproduced_nor_excluded():
+    # Mean +0.80 with enough spread that the interval straddles 0.83.
+    rows = [case(f"T{i}", f"T{i}_Ki", {"greedy": 10, "diverse": 10 + (1.6 if i % 2 else 0.0)})
+            for i in range(20)]
+    analysis = paired(rows, "diverse")
+    assert analysis["by_target"]["ci95_low"] < 0.83 < analysis["by_target"]["ci95_high"]
+    reason = verdict(analysis, BAR, PRIOR)["reason"]
+    assert "neither reproduces nor excludes it" in reason
+
+
+def test_the_verdict_says_nothing_about_a_prior_effect_when_none_is_declared():
+    rows = [case(f"T{i}", f"T{i}_Ki", {"greedy": 10, "diverse": 10}) for i in range(20)]
+    reason = verdict(paired(rows, "diverse"), BAR)["reason"]
+    assert "reliability-v1" not in reason
+
+
+def test_the_prior_effect_is_only_quoted_for_the_policy_it_belongs_to():
+    # main() gates it by name; this pins the gate's contract rather than its caller.
+    rows = [case(f"T{i}", f"T{i}_Ki", {"greedy": 10, "explore": 10}) for i in range(20)]
+    analysis = paired(rows, "explore")
+    for_other_policy = None if PRIOR["policy"] != "explore" else PRIOR
+    assert "reliability-v1" not in verdict(analysis, BAR, for_other_policy)["reason"]

@@ -9,6 +9,12 @@ no policy clears the bar *and* that the study cannot rule out a real effect of
 the size already observed. Both halves get reported, and the second is not a
 null.
 
+That prediction is left as written, because it is what the run was committed to
+before it ran. Half of it was wrong: the measured floor came in at 0.46 rather
+than 2.0, so the study WAS powered to check the +0.83 and its interval excludes
+it. See docs/WIDENING_RESULTS.md, and `reference_note` below for where the
+reporting had to stop asserting the prediction and start deriving the claim.
+
 What this run does add is a **measured** floor in place of an extrapolated one,
 computed two ways:
 
@@ -118,7 +124,35 @@ def paired(rows: list[dict], policy: str, reference: str = "greedy") -> dict:
                                   "target, the honest unit")}
 
 
-def verdict(analysis: dict, bar: dict) -> dict:
+def reference_note(honest: dict, reference: dict | None) -> str:
+    """What this study can say about an effect measured by an earlier one.
+
+    The first version of this function asserted that an effect the size of
+    reliability-v1's +0.83 "would be invisible here", because the planning
+    arithmetic in docs/EVALUATION_WIDENING.md predicted a floor near 2.0. The
+    measured floor came in at 0.46, so the sentence was false for the data it
+    was printed beside. The claim now has to be derived from the measurement
+    rather than written in advance, which is the whole point of measuring it.
+    """
+    if not reference:
+        return ""
+    size = reference["effect"]
+    name = reference["source"]
+    floor = honest["minimum_detectable_effect"]
+    if floor >= abs(size):
+        return (f" An effect the size {name} measured ({size:+.2f}) is itself inside this "
+                f"floor, so this study could not have seen it either.")
+    if honest["ci95_low"] <= size <= honest["ci95_high"]:
+        return (f" The {name} figure of {size:+.2f} is above this floor but still inside the "
+                f"95% interval [{honest['ci95_low']:+.2f}, {honest['ci95_high']:+.2f}], so "
+                f"this study neither reproduces nor excludes it.")
+    return (f" This study WAS powered to see the {name} figure of {size:+.2f}: the floor is "
+            f"{floor:.2f} and the 95% interval [{honest['ci95_low']:+.2f}, "
+            f"{honest['ci95_high']:+.2f}] excludes it. That earlier figure does not replicate "
+            f"on these targets, which is a finding about {size:+.2f} and not about zero.")
+
+
+def verdict(analysis: dict, bar: dict, reference: dict | None = None) -> dict:
     """Apply the bar that was fixed before the run, on the honest unit."""
     honest = analysis.get("by_target")
     if not honest or "minimum_detectable_effect" not in honest:
@@ -133,11 +167,13 @@ def verdict(analysis: dict, bar: dict) -> dict:
         return {"promoted": False, "resolvable": False,
                 "reason": f"Mean difference {mean:+.2f} is inside the measured floor of "
                           f"{floor:.2f} compounds per 40 picks. NOT RESOLVABLE at this scale: "
-                          f"this is not evidence the policy does nothing, and an effect the "
-                          f"size reliability-v1 saw (+0.83) would be invisible here."}
+                          f"an effect smaller than the floor is still entirely possible, so "
+                          f"this is not evidence the policy does nothing."
+                          + reference_note(honest, reference)}
     return {"promoted": False, "resolvable": True,
             "reason": f"Mean difference {mean:+.2f} is resolvable but below the pre-declared "
-                      f"bar of {bar['minimum_mean_difference']:+.2f}."}
+                      f"bar of {bar['minimum_mean_difference']:+.2f}."
+                      + reference_note(honest, reference)}
 
 
 def main() -> None:
@@ -148,6 +184,10 @@ def main() -> None:
     parser.add_argument("--tasks", type=int, default=0,
                         help="Pilot on the first N tasks in declared order; 0 runs all 21")
     parser.add_argument("--out", type=Path, required=True)
+    parser.add_argument("--reanalyse", action="store_true",
+                        help="Re-derive the analysis and verdicts from the cases.json already "
+                             "in --out, without replaying anything. For when the reporting "
+                             "changes and the 252 replays have not.")
     arguments = parser.parse_args()
 
     study = json.loads(arguments.study.read_text())
@@ -159,32 +199,43 @@ def main() -> None:
     policies = [{k: p[k] for k in ("id", "uncertainty_weight", "diversity_weight")}
                 for p in study["policies"]]
 
-    prepared = arguments.prepared or (arguments.out.parent / (arguments.out.name + "-prepared"))
-    config_file = arguments.out.parent / (arguments.out.name + "-data.json")
-    arguments.out.parent.mkdir(parents=True, exist_ok=True)
-    write_json(config_file, data)
-    prepare_benchmark(config_file, arguments.raw, prepared)
-    plan = json.loads((prepared / "plan.json").read_text())
+    if arguments.reanalyse:
+        rows = json.loads((arguments.out / "cases.json").read_text())
+        print(f"Re-deriving the analysis from {len(rows)} stored cases; nothing is replayed.")
+    else:
+        prepared = (arguments.prepared
+                    or (arguments.out.parent / (arguments.out.name + "-prepared")))
+        config_file = arguments.out.parent / (arguments.out.name + "-data.json")
+        arguments.out.parent.mkdir(parents=True, exist_ok=True)
+        write_json(config_file, data)
+        prepare_benchmark(config_file, arguments.raw, prepared)
+        plan = json.loads((prepared / "plan.json").read_text())
 
-    import pandas as pd
-    frames, features = {}, {}
-    for task in data["tasks"]:
-        frames[task["id"]] = pd.read_csv(prepared / f"{task['id']}.csv")
-        features[task["id"]] = fingerprints(frames[task["id"]].smiles.tolist())
+        import pandas as pd
+        frames, features = {}, {}
+        for task in data["tasks"]:
+            frames[task["id"]] = pd.read_csv(prepared / f"{task['id']}.csv")
+            features[task["id"]] = fingerprints(frames[task["id"]].smiles.tolist())
 
-    rows = []
-    for index, case in enumerate(plan["cases"], 1):
-        frame = frames[case["task"]]
-        outcome = run_case(frame, features[case["task"]], case, policies, settings)
-        rows.append({"case": case["id"], "task": case["task"],
-                     "target_id": case["task"].split("_")[0],
-                     "protocol": case["protocol"], "seed": case["seed"],
-                     "support_size": case["support_size"], "policies": outcome})
-        print(f"[{index}/{len(plan['cases'])}] {case['id']:46s} "
-              + "  ".join(f"{k}={v['top_decile_found']:3d}" for k, v in outcome.items()), flush=True)
+        rows = []
+        for index, case in enumerate(plan["cases"], 1):
+            frame = frames[case["task"]]
+            outcome = run_case(frame, features[case["task"]], case, policies, settings)
+            rows.append({"case": case["id"], "task": case["task"],
+                         "target_id": case["task"].split("_")[0],
+                         "protocol": case["protocol"], "seed": case["seed"],
+                         "support_size": case["support_size"], "policies": outcome})
+            print(f"[{index}/{len(plan['cases'])}] {case['id']:46s} "
+                  + "  ".join(f"{k}={v['top_decile_found']:3d}"
+                              for k, v in outcome.items()), flush=True)
 
+    prior = study.get("prior_effect")
     analyses = {p["id"]: paired(rows, p["id"]) for p in policies if p["id"] != "greedy"}
-    verdicts = {name: verdict(a, study["promotion_bar"]) for name, a in analyses.items()}
+    # The prior effect belongs to one named policy. Printing it beside the others
+    # would be true and irrelevant, which is its own kind of misleading.
+    verdicts = {name: verdict(a, study["promotion_bar"],
+                              prior if prior and prior.get("policy") in (None, name) else None)
+                for name, a in analyses.items()}
 
     arguments.out.mkdir(parents=True, exist_ok=True)
     write_json(arguments.out / "cases.json", rows)
@@ -192,6 +243,7 @@ def main() -> None:
         "study": study["version"], "question": study["question"],
         "expected_outcome": study["expected_outcome"],
         "promotion_bar": study["promotion_bar"],
+        "prior_effect": study.get("prior_effect"),
         "independence_warning": study["independence_warning"],
         "tasks": [t["id"] for t in data["tasks"]], "cases": len(rows),
         "targets": len({r["target_id"] for r in rows}),

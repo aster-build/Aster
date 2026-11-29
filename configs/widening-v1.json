@@ -27,6 +27,12 @@
     "interval": "95% confidence interval on the paired mean difference must exclude zero",
     "basis": "The same bar reliability-v1 used, kept deliberately so the two studies are comparable. That study measured the diversity penalty at +0.83 against this bar and refused to promote it, and that refusal is worth more than the promotion would have been."
   },
+  "prior_effect": {
+    "source": "reliability-v1",
+    "effect": 0.83,
+    "policy": "diverse",
+    "note": "The diversity penalty's measured mean difference in reliability-v1, on 252 replays over 3 fresh targets. It is recorded here so the reporting can state what THIS study is able to say about it, rather than asserting in advance that it is too small to see. docs/EVALUATION_WIDENING.md predicted a floor near 2.0, which would have made 0.83 invisible; if the measured floor comes in below 0.83 then this study is powered to check that earlier figure, and the reporting must say so either way."
+  },
   "independence_warning": "The unit is a target, not a case. 252 cases come from 20 targets, and seeds within a task are correlated draws that tighten the interval around a number still describing one target. MoleculeACE also includes several related aminergic receptors that share chemistry, so the effective target count is below 20 and the real floor is worse than the arithmetic in docs/EVALUATION_WIDENING.md suggests.",
   "reporting": {
     "minimum_detectable_effect": "Measured from the observed paired spread and printed beside every mean difference, replacing the extrapolated 2.0 with a number for this data.",
